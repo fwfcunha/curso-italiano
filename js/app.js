@@ -49,20 +49,55 @@
   }
 
   // ---------- Voz (síntese e reconhecimento) ----------
-  let itVoice = null;
+  // iOS/Safari: as vozes carregam de forma assíncrona, a primeira fala precisa vir de um toque,
+  // cancel() seguido de speak() no mesmo instante pode engolir a fala, e o objeto da fala
+  // precisa ficar referenciado até terminar (senão é descartado e fica mudo).
+  const synth = window.speechSynthesis || null;
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  let itVoice = null; let voicesLoaded = false; let unlocked = false;
+  const live = new Set();
   function pickVoice() {
-    const vs = window.speechSynthesis ? speechSynthesis.getVoices() : [];
-    itVoice = vs.find((v) => /it[-_]IT/i.test(v.lang) && /google|alice|federica|elsa|luca/i.test(v.name)) || vs.find((v) => /^it/i.test(v.lang)) || null;
+    const vs = synth ? synth.getVoices() : [];
+    if (vs.length) voicesLoaded = true;
+    const it = vs.filter((v) => /^it([-_]|$)/i.test(v.lang));
+    itVoice = it.find((v) => /alice|federica|emma|google|luca|elsa|paola/i.test(v.name) && !/eloquence|novelty/i.test(v.voiceURI || '')) || it[0] || null;
   }
-  if (window.speechSynthesis) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
-  function say(text, rate) {
-    if (!window.speechSynthesis) return alertOnce('Seu navegador não tem síntese de voz. Use Chrome, Edge ou Safari.');
-    speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text.replace(/^[^:]{1,20}:\s*/, ''));
-    u.lang = 'it-IT'; if (itVoice) u.voice = itVoice;
-    u.rate = rate || state.settings.rate || 0.95;
-    speechSynthesis.speak(u);
+  if (synth) {
+    pickVoice();
+    if (synth.addEventListener) synth.addEventListener('voiceschanged', pickVoice); else synth.onvoiceschanged = pickVoice;
+    // Algumas versões do iOS nunca disparam voiceschanged: tenta de novo algumas vezes.
+    let tries = 0; const poll = setInterval(() => { pickVoice(); if (voicesLoaded || ++tries > 20) clearInterval(poll); }, 250);
+    // Destrava o áudio no primeiro toque (exigência do iOS).
+    const unlock = () => {
+      if (unlocked) return; unlocked = true;
+      const u = new SpeechSynthesisUtterance(' '); u.volume = 0; u.onend = u.onerror = () => {};
+      synth.speak(u);
+    };
+    ['touchend', 'click', 'keydown'].forEach((ev) => document.addEventListener(ev, unlock, { capture: true, once: true }));
   }
+  function utter(text, rate) {
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = itVoice ? itVoice.lang : 'it-IT'; if (itVoice) u.voice = itVoice;
+    u.rate = rate || state.settings.rate || 0.95; u.volume = 1;
+    live.add(u);
+    u.onend = () => live.delete(u);
+    u.onerror = (e) => {
+      live.delete(u);
+      if (e.error === 'interrupted' || e.error === 'canceled') return;
+      alertOnce(isIOS ? 'Não consegui tocar o áudio. Tire o iPhone do modo silencioso e confira o volume. Se continuar, baixe a voz italiana em Ajustes › Acessibilidade › Conteúdo Falado › Vozes › Italiano.'
+        : 'Não consegui tocar o áudio (' + e.error + '). Verifique o volume e se há uma voz italiana instalada.');
+    };
+    return u;
+  }
+  function speakQueue(texts, rate) {
+    if (!synth) return alertOnce('Seu navegador não tem síntese de voz. Use Safari, Chrome ou Edge.');
+    if (!voicesLoaded) pickVoice();
+    if (!itVoice && voicesLoaded) alertOnce(isIOS ? 'Sem voz italiana no iPhone: vá em Ajustes › Acessibilidade › Conteúdo Falado › Vozes › Italiano e baixe uma voz (ex.: Alice).' : 'Nenhuma voz italiana instalada; o áudio pode sair com sotaque errado.');
+    const go = () => { texts.forEach((t) => synth.speak(utter(t, rate))); if (synth.paused) synth.resume(); };
+    if (live.size) { live.clear(); synth.cancel(); setTimeout(go, isIOS ? 120 : 30); } else go();
+  }
+  function say(text, rate) { speakQueue([text.replace(/^[^:]{1,20}:\s*/, '')], rate); }
+  function stopSpeech() { if (synth) synth.cancel(); }
   let alerted = false;
   function alertOnce(msg) { if (!alerted) { alerted = true; toast(msg); } }
   const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -294,7 +329,7 @@
       textAnswer(card, { ...st, lenient: true, showPt: true }, next);
     },
     dialogue(card, st, next) {
-      card.append(h('h3', {}, '💬 Diálogo'), h('div', { class: 'row' }, h('button', { class: 'icon', onclick: () => playAll(st.lines) }, '▶ Ouvir tudo'), h('button', { class: 'icon', onclick: () => speechSynthesis.cancel() }, '■ Parar')));
+      card.append(h('h3', {}, '💬 Diálogo'), h('div', { class: 'row' }, h('button', { class: 'icon', onclick: () => playAll(st.lines) }, '▶ Ouvir tudo'), h('button', { class: 'icon', onclick: stopSpeech }, '■ Parar')));
       const box = h('div', { class: 'dialogue' });
       st.lines.forEach((l, idx) => box.append(h('div', { class: 'line ' + (idx % 2 ? 'b' : 'a') }, h('b', {}, l.who + ': '), l.text, ' ', sayBtn(l.text))));
       card.append(box, h('p', { class: 'muted' }, 'Dica: leia em voz alta cada fala, imitando a entonação. Depois, faça o papel do Filipe sozinho.'), contBtn(() => next(false), 'Responder às situações →'));
@@ -374,10 +409,7 @@
     card.append(inp, accents, st.hint ? h('details', { class: 'hint' }, h('summary', {}, 'Dica'), st.hint) : null, btn);
     setTimeout(() => inp.focus(), 50);
   }
-  function playAll(ls) {
-    speechSynthesis.cancel();
-    ls.forEach((l) => { const u = new SpeechSynthesisUtterance(l.text); u.lang = 'it-IT'; if (itVoice) u.voice = itVoice; u.rate = state.settings.rate; speechSynthesis.speak(u); });
-  }
+  function playAll(ls) { speakQueue(ls.map((l) => l.text), state.settings.rate); }
   function saveWriting(prompt, text) {
     if (!text.trim()) return;
     state.writings = state.writings || [];
@@ -515,8 +547,8 @@
             h('button', { class: 'ghost', onclick: exportData }, '⬇ Exportar progresso'),
             h('label', { class: 'ghost btnlike' }, '⬆ Importar progresso', h('input', { type: 'file', accept: '.json', hidden: true, onchange: importData })),
             h('button', { class: 'ghost danger', onclick: () => { if (confirm('Apagar TODO o progresso?')) { state = blank(); save(); render(); } } }, 'Zerar progresso')),
-          h('label', {}, 'Velocidade da voz: ', h('input', { type: 'range', min: 0.5, max: 1.2, step: 0.05, value: state.settings.rate, onchange: (e) => { state.settings.rate = +e.target.value; save(); say('Ciao, come stai?'); } })),
-          h('p', { class: 'muted' }, itVoice ? `Voz italiana: ${itVoice.name}` : 'Nenhuma voz italiana encontrada. No Windows/Mac instale a voz "Italiano" nas configurações de fala do sistema, ou use o Chrome.'))];
+          h('button', { class: 'ghost', onclick: () => say('Ciao! Se mi senti, l\'audio funziona.') }, '🔊 Testar áudio'), ' ', h('label', {}, 'Velocidade da voz: ', h('input', { type: 'range', min: 0.5, max: 1.2, step: 0.05, value: state.settings.rate, onchange: (e) => { state.settings.rate = +e.target.value; save(); say('Ciao, come stai?'); } })),
+          h('p', { class: 'muted' }, itVoice ? `Voz italiana: ${itVoice.name}` : (isIOS ? 'Nenhuma voz italiana encontrada. No iPhone: Ajustes › Acessibilidade › Conteúdo Falado › Vozes › Italiano. Desative também o modo silencioso.' : 'Nenhuma voz italiana encontrada. No Windows/Mac instale a voz "Italiano" nas configurações de fala do sistema, ou use o Chrome.')))];
     }
   };
   const stat = (v, l) => h('div', { class: 'stat' }, h('b', {}, String(v)), h('small', {}, l));
