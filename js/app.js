@@ -1,4 +1,4 @@
-/* Curso de Italiano A0 → B1 — app em JavaScript puro, progresso salvo no navegador (localStorage). */
+/* Curso de Italiano A0 → B1 — curso da plataforma, progresso salvo por usuário no navegador (localStorage). */
 (function () {
   'use strict';
 
@@ -118,11 +118,13 @@
   }
 
   // ---------- Estado ----------
-  const KEY = 'curso-italiano-v1';
+  const CID = 'italiano';
   const blank = () => ({ done: {}, history: [], settings: { rate: 0.95 }, started: today() });
-  let state;
-  try { state = Object.assign(blank(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { state = blank(); }
-  const save = () => localStorage.setItem(KEY, JSON.stringify(state));
+  let state = blank();
+  function load() { try { state = Object.assign(blank(), JSON.parse(localStorage.getItem(Plat.courseKey(CID)) || '{}')); } catch { state = blank(); } }
+  const save = () => localStorage.setItem(Plat.courseKey(CID), JSON.stringify(state));
+  const go = (view) => { location.hash = `#${CID}/${view}`; };
+  const isRoute = (view) => location.hash === `#${CID}/${view}`;
 
   // ---------- Montagem do curso ----------
   const KINDS = [
@@ -246,15 +248,15 @@
   let run = null; let timerInt = null;
   function startLesson(L) {
     run = { L, steps: buildSteps(L), i: 0, ok: 0, total: 0, start: Date.now(), wrong: [] };
-    if (location.hash !== '#licao') location.hash = '#licao'; else renderRun();
+    if (!isRoute('licao')) go('licao'); else renderRun();
   }
   function renderRun() {
     const main = $('#main'); main.innerHTML = '';
     clearInterval(timerInt);
-    if (!run) { location.hash = '#hoje'; return; }
+    if (!run) { go('hoje'); return; }
     const { L, steps, i } = run;
     const bar = h('div', { class: 'runbar' },
-      h('button', { class: 'ghost', onclick: () => { if (confirm('Sair da lição? O progresso desta lição será perdido.')) { run = null; location.hash = '#hoje'; } } }, '✕'),
+      h('button', { class: 'ghost', onclick: () => { if (confirm('Sair da lição? O progresso desta lição será perdido.')) { run = null; go('hoje'); } } }, '✕'),
       h('div', { class: 'progress' }, h('div', { style: `width:${(i / steps.length) * 100}%` })),
       h('span', { class: 'timer', id: 'timer' }, '0:00'));
     main.append(h('div', { class: 'lesson-head' }, h('small', {}, `${L.day ? 'Dia ' + L.day + ' · ' : ''}${L.level ? L.level.id + ' · ' : ''}${L.kindLabel}`), h('h2', {}, L.unit ? L.unit.title : L.title)), bar);
@@ -435,7 +437,7 @@
       wrong.length ? h('div', { class: 'review' }, h('b', {}, 'Para revisar:'), h('ul', {}, ...wrong.map((w) => h('li', {}, `${w.q} → `, h('b', {}, w.a))))) : null,
       h('div', { class: 'row center' },
         !passed ? h('button', { class: 'primary', onclick: () => startLesson(L) }, 'Tentar de novo') : null,
-        h('button', { class: passed ? 'primary' : 'ghost', onclick: () => { run = null; location.hash = '#hoje'; } }, 'Voltar ao início'))));
+        h('button', { class: passed ? 'primary' : 'ghost', onclick: () => { run = null; go('hoje'); } }, 'Voltar ao início'))));
   }
 
   // ---------- Métricas ----------
@@ -546,7 +548,7 @@
           h('div', { class: 'row' },
             h('button', { class: 'ghost', onclick: exportData }, '⬇ Exportar progresso'),
             h('label', { class: 'ghost btnlike' }, '⬆ Importar progresso', h('input', { type: 'file', accept: '.json', hidden: true, onchange: importData })),
-            h('button', { class: 'ghost danger', onclick: () => { if (confirm('Apagar TODO o progresso?')) { state = blank(); save(); render(); } } }, 'Zerar progresso')),
+            h('button', { class: 'ghost danger', onclick: () => { if (confirm('Apagar TODO o progresso?')) { state = blank(); save(); Plat.render(); } } }, 'Zerar progresso')),
           h('button', { class: 'ghost', onclick: () => say('Ciao! Se mi senti, l\'audio funziona.') }, '🔊 Testar áudio'), ' ', h('label', {}, 'Velocidade da voz: ', h('input', { type: 'range', min: 0.5, max: 1.2, step: 0.05, value: state.settings.rate, onchange: (e) => { state.settings.rate = +e.target.value; save(); say('Ciao, come stai?'); } })),
           h('p', { class: 'muted' }, itVoice ? `Voz italiana: ${itVoice.name}` : (isIOS ? 'Nenhuma voz italiana encontrada. No iPhone: Ajustes › Acessibilidade › Conteúdo Falado › Vozes › Italiano. Desative também o modo silencioso.' : 'Nenhuma voz italiana encontrada. No Windows/Mac instale a voz "Italiano" nas configurações de fala do sistema, ou use o Chrome.')))];
     }
@@ -570,19 +572,25 @@
   }
   function importData(e) {
     const f = e.target.files[0]; if (!f) return;
-    f.text().then((t) => { try { state = Object.assign(blank(), JSON.parse(t)); save(); toast('Progresso importado!'); render(); } catch { toast('Arquivo inválido.'); } });
+    f.text().then((t) => { try { state = Object.assign(blank(), JSON.parse(t)); save(); toast('Progresso importado!'); Plat.render(); } catch { toast('Arquivo inválido.'); } });
   }
 
-  // ---------- Roteamento ----------
-  function render() {
-    const route = (location.hash || '#hoje').slice(1);
-    document.querySelectorAll('nav a').forEach((a) => a.classList.toggle('active', a.getAttribute('href') === '#' + route));
-    if (route === 'licao') return run ? renderRun() : (location.hash = '#hoje');
+  // ---------- Registro na plataforma ----------
+  function render(route, main) {
+    if (route === 'licao') { if (run) renderRun(); else go('hoje'); return; }
     clearInterval(timerInt); run = null;
-    const main = $('#main'); main.innerHTML = '';
+    main.innerHTML = '';
     (VIEWS[route] || VIEWS.hoje)().forEach((el) => el && main.append(el));
-    window.scrollTo(0, 0);
   }
-  window.addEventListener('hashchange', render);
-  render();
+  Plat.register({
+    id: CID, title: 'Italiano A0 → B1', icon: '🇮🇹', color: '#009246',
+    brand: h('span', {}, 'Italiano ', h('b', {}, 'A0 → B1')),
+    desc: 'Do zero ao B1 da cidadania italiana, com uma lição de 15 minutos por dia.',
+    nav: [['hoje', 'Hoje'], ['curso', 'Curso'], ['conversacao', 'Conversação'], ['gramatica', 'Gramática'], ['prova', 'Prova B1'], ['historico', 'Progresso']],
+    legacyRoutes: ['hoje', 'curso', 'conversacao', 'gramatica', 'prova', 'historico', 'licao'],
+    init: load,
+    leave: () => { clearInterval(timerInt); run = null; stopSpeech(); },
+    render,
+    summary: () => ({ pct: Math.round(pctDone()), done: doneCount(), total: TOTAL })
+  });
 })();
