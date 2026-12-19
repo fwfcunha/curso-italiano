@@ -1,4 +1,28 @@
-# 🇮🇹 Italiano A0 → B1: curso pessoal para a cidadania
+# 🎓 Plataforma de Cursos: Italiano, Violão e Sax alto
+
+A plataforma tem **perfis de usuário** (cada pessoa com o seu progresso) e três cursos:
+
+| Curso | Aulas | Destaques |
+|---|---|---|
+| 🇮🇹 **Italiano A0 → B1** | 186 | lições diárias de 15 min para a prova de cidadania |
+| 🎸 **Violão do zero ao avançado** | 36 (4 níveis) | afinador pelo microfone, acordes com som, batidas e dedilhados animados com áudio, tablaturas, pentatônica, baião, samba, bossa nova, blues |
+| 🎷 **Saxofone alto do zero ao avançado** | 36 (4 níveis) | digitação de todas as notas (Si♭ grave a Fá agudo), afinador com nota escrita do sax alto, melodias com áudio, escalas, transposição, swing, blues e improviso |
+
+## Usuários
+
+Na primeira tela cada pessoa cria o seu perfil (nome, avatar e PIN opcional). O progresso de cada curso fica separado por perfil. Os perfis ficam no navegador do aparelho (`localStorage`): para levar o progresso para outro aparelho, use **Meu perfil › Exportar meus dados** e importe lá. O PIN só evita que alguém entre no perfil errado por engano; não é uma senha forte.
+
+Quem já usava o curso de italiano antes dos perfis: ao criar o primeiro usuário, o progresso salvo no navegador é trazido automaticamente.
+
+## Cursos de música
+
+- Som gerado no próprio navegador (Web Audio): violão por síntese de corda dedilhada, sax por osciladores. Serve para ouvir altura e ritmo.
+- Afinador e metrônomo (com tap tempo) em todas as aulas e numa aba própria.
+- Conteúdo em `js/data/violao.js` e `js/data/sax.js`; o formato está explicado no topo de cada arquivo. O motor fica em `js/music.js`.
+
+---
+
+# 🇮🇹 Italiano A0 → B1: curso para a cidadania
 
 Curso de italiano do zero ao **B1**, com **uma lição de 15 minutos por dia**. O objetivo é passar na prova de certificação exigida para a cidadania italiana (CILS, CELI, PLIDA ou Cert.it, nível B1).
 
@@ -44,7 +68,11 @@ O programa segue os descritores do QCER e os conteúdos oficiais do nível B1. O
 ```
 index.html          página única
 css/style.css       visual (claro/escuro, celular)
-js/app.js           motor das lições, progresso, voz e telas
+js/platform.js      usuários, catálogo de cursos e rotas (#curso/tela)
+js/app.js           curso de italiano: lições, progresso, voz e telas
+js/music.js         motor dos cursos de música (áudio, afinador, acordes, digitação)
+js/data/violao.js   curso de violão
+js/data/sax.js      curso de saxofone alto
 js/data/a1.js       conteúdo A1  ┐
 js/data/a2.js       conteúdo A2  ├ formato de texto simples, fácil de editar
 js/data/b1.js       conteúdo B1  ┘
